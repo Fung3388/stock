@@ -66,6 +66,15 @@
 
       $('newsHeadline').textContent = item ? `📰 ${item.title}` : '📰 查無近期新聞';
       $('newsHeadline').nextElementSibling.textContent = item ? item.date.slice(5, 16) : '';
+      if (item && /^https?:\/\//.test(item.link)) {
+        const a = document.createElement('a');
+        a.href = item.link;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = $('newsHeadline').textContent + ' ↗';
+        a.style.color = '#1e88e5';
+        $('newsHeadline').replaceChildren(a);
+      }
 
       const badge = document.querySelector('.badge-gold');
       if (next) badge.textContent = '除息 ' + next.date.slice(5).replace('-', '/');
