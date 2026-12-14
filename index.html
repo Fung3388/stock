@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>看盤APP - 技術指標與反轉信號</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f3f5f8;
+    --card: #ffffff;
+    --text-main: #1f2329;
+    --text-sub: #646a73;
+    --text-muted: #8f959e;
+    --up: #e53935;       /* 台股紅漲 */
+    --down: #00897b;     /* 台股綠跌 */
+    --up-bg: #ffebee;
+    --down-bg: #e0f2f1;
+    --warn-bg: #fff8e1;
+    --warn-text: #b28704;
+    --border: #eaedf1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  body { background-color: var(--bg); color: var(--text-main); display: flex; justify-content: center; }
+  .app-container { width: 100%; max-width: 460px; background: var(--bg); min-height: 100vh; padding-bottom: 32px; }
+
+  /* 頂部導覽列 */
+  .top-bar {
+    position: sticky; top: 0; z-index: 10; background: #fff;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+  }
+  .top-bar .title { font-size: 17px; font-weight: 700; }
+  .search-box { display: flex; gap: 6px; padding: 10px 14px 4px; }
+  .search-box input {
+    flex: 1; padding: 8px 12px; border: 1px solid #d0d7de; border-radius: 8px;
+    font-size: 14px; background: #fff; outline: none;
+  }
+  .search-box button {
+    padding: 8px 14px; border: none; border-radius: 8px; background: #1f2329;
+    color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .quick-tabs { display: flex; gap: 6px; padding: 4px 14px 10px; }
+  .quick-tab {
+    font-size: 12px; padding: 4px 10px; border-radius: 14px; background: #e8ecf2;
+    color: #4e5969; border: none; cursor: pointer;
+  }
+  .quick-tab.active { background: #1f2329; color: #fff; }
+
+  /* 卡片通用樣式 */
+  .card {
+    background: var(--card); margin: 0 12px 12px; border-radius: 14px;
+    padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+
+  /* 報價頭部 */
+  .quote-header { display: flex; justify-content: space-between; align-items: flex-start; }
+  .stock-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+  .price-main { font-size: 32px; font-weight: 800; text-align: right; line-height: 1.1; }
+  .price-diff { font-size: 14px; font-weight: 600; text-align: right; margin-top: 4px; }
+  .ohlc-mini { font-size: 12px; color: var(--text-sub); text-align: right; margin-top: 6px; line-height: 1.5; }
+
+  /* 狀態標籤 */
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 12px; }
+  .badge-down { background: var(--down-bg); color: var(--down); border: 1px solid #b2dfdb; }
+  .badge-down-solid { background: #00796b; color: #fff; }
+  .badge-up { background: var(--up-bg); color: var(--up); border: 1px solid #ffcdd2; }
+  .badge-up-solid { background: #d32f2f; color: #fff; }
+  .badge-gold { background: var(--warn-bg); color: var(--warn-text); }
+  .badge-gray { background: #f2f3f5; color: var(--text-sub); }
+
+  /* 四宮格指標 */
+  .grid-4 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .metric-box { background: #f7f8fa; border-radius: 10px; padding: 11px 12px; }
+  .metric-label { font-size: 12px; color: var(--text-sub); margin-bottom: 4px; }
+  .metric-val { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
+  .metric-sub { font-size: 12px; font-weight: 500; }
+
+  /* 60日區間條 */
+  .range-bar-wrap { margin: 14px 0 10px; }
+  .range-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-sub); margin-bottom: 6px; }
+  .range-track { height: 6px; background: #e5e8ef; border-radius: 4px; position: relative; }
+  .range-dot {
+    width: 11px; height: 11px; border-radius: 50%; background: var(--down);
+    position: absolute; top: -2.5px; transform: translateX(-50%); border: 2px solid #fff;
+    box-shadow: 0 0 3px rgba(0,0,0,0.3);
+  }
+
+  /* 除息與新聞區塊 */
+  .info-divider { border-top: 1px solid var(--border); margin: 12px 0; padding-top: 10px; }
+  .div-title { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .div-sub { font-size: 12px; color: var(--text-sub); margin-bottom: 8px; }
+  .news-line { font-size: 13px; color: var(--text-main); display: flex; justify-content: space-between; align-items: center; }
+
+  /* 圖表區塊 */
+  .section-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .section-sub { font-size: 12px; color: var(--text-sub); margin-bottom: 8px; }
+  .chart-wrap { position: relative; height: 150px; width: 100%; margin: 6px 0; }
+  .chart-wrap-sm { position: relative; height: 110px; width: 100%; margin: 6px 0; }
+  .legend-row { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--text-sub); margin-top: 4px; }
+
+  /* 反轉信號卡片 */
+  .signal-box { background: #f2f7f6; border-radius: 12px; padding: 14px; margin-top: 10px; }
+  .signal-header { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .signal-count { font-size: 12px; color: var(--text-sub); margin-bottom: 12px; }
+  .signal-group-title { font-size: 13px; font-weight: 700; margin: 10px 0 6px; }
+  .signal-list { padding-left: 16px; font-size: 13px; line-height: 1.6; color: var(--text-main); }
+  .signal-list li { margin-bottom: 6px; }
+  .disclaimer {
+    font-size: 11.5px; color: var(--text-sub); line-height: 1.55;
+    margin-top: 12px; padding-top: 10px; border-top: 1px dashed #cfd8dc;
+  }
+
+  .c-up { color: var(--up); }
+  .c-down { color: var(--down); }
+</style>
+</head>
+<body>
+<div class="app-container">
+  <div class="top-bar">
+    <span style="font-size:18px; color:#646a73;">‹</span>
+    <span class="title">看盤APP</span>
+    <span style="font-size:18px; color:#646a73;">•••</span>
+  </div>
+
+  <!-- 股票切換與搜尋 -->
+  <div class="search-box">
+    <input type="text" id="stockInput" placeholder="輸入台股代號 (例: 2330, 2409)" value="2330">
+    <button onclick="loadStock()">查詢</button>
+  </div>
+  <div class="quick-tabs">
+    <button class="quick-tab active" onclick="selectPreset('2330', this)">2330 台積電 (偏空範例)</button>
+    <button class="quick-tab" onclick="selectPreset('2409', this)">2409 友達 (偏多範例)</button>
+  </div>
+
+  <!-- 卡片1：報價與四宮格指標 -->
+  <div class="card">
+    <div class="quote-header">
+      <div>
+        <div class="stock-title" id="stockTitle">2330 台積電</div>
+        <div class="badges" id="badgeContainer"></div>
+      </div>
+      <div>
+        <div class="price-main" id="priceMain">2,010</div>
+        <div class="price-diff" id="priceDiff">▼ -100.00 (-4.74%)</div>
+        <div class="ohlc-mini" id="ohlcMini">開 2,010 高 2,035<br>低 2,000 收 2,010</div>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <div class="metric-box">
+        <div class="metric-label">MACD 柱狀圖</div>
+        <div class="metric-val" id="macdHistVal">-10.54</div>
+        <div class="metric-sub" id="macdHistSub">偏空</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">DIF / MACD</div>
+        <div class="metric-val" id="difMacdVal">-50.20 / -39.66</div>
+        <div class="metric-sub" style="color:var(--text-sub)">快線 / 訊號線</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">KD 值</div>
+        <div class="metric-val" id="kdVal">K 16.8 &nbsp; D 34.4</div>
+        <div class="metric-sub" id="kdSub">偏空 (低檔)</div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">移動平均線</div>
+        <div class="metric-val" id="ma20Val">MA20 2,167.50</div>
+        <div class="metric-sub" id="ma60Sub" style="color:var(--text-sub)">MA60 2,334.00 • 乖離 -7.3%</div>
+      </div>
+    </div>
+
+    <!-- 60日高低位置條 -->
+    <div class="range-bar-wrap">
+      <div class="range-labels">
+        <span id="low60Label">60日最低 1,970.00</span>
+        <span id="high60Label">60日最高 2,590.00</span>
+      </div>
+      <div class="range-track">
+        <div class="range-dot" id="rangeDot" style="left: 15%;"></div>
+      </div>
+    </div>
+
+    <!-- 除息與新聞 -->
+    <div class="info-divider">
+      <div class="div-title" id="nextDiv">📅 下次除息 2027/03/11 (還有 90 天)，現金股利 9 元</div>
+      <div class="div-sub" id="prevDiv">前次除息 2026/12/10，現金股利 7 元</div>
+      <div class="news-line">
+        <span id="newsHeadline">📰 台積電盤中跌100元「史上第7大」...</span>
+        <span style="font-size:11px; color:var(--text-muted)">6 小時前</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 卡片2：K線、MACD、KD 圖表與反轉信號 -->
+  <div class="card">
+    <div class="section-title">K線柱狀圖 • 移動平均線 (近60日)</div>
+    <div class="section-sub" id="klineLatestText">2026/12/11 (最新) 開 2,010 高 2,035 低 2,000 收 2,010</div>
+    <div class="chart-wrap"><canvas id="klineChart"></canvas></div>
+    <div class="legend-row">
+      <span><b class="c-up">■</b> 紅柱 收盤≥開盤</span>
+      <span><b class="c-down">■</b> 綠柱 收盤&lt;開盤</span>
+      <span style="color:#1e88e5">— MA5</span>
+      <span style="color:#fb8c00">— MA20</span>
+      <span style="color:#8e24aa">— MA60</span>
+    </div>
+
+    <div class="info-divider"></div>
+    <div class="section-title">MACD (12,26,9)</div>
+    <div class="chart-wrap-sm"><canvas id="macdChart"></canvas></div>
+    <div class="legend-row">
+      <span style="color:#1e88e5">— DIF</span>
+      <span style="color:#fb8c00">— MACD</span>
+      <span>柱狀圖</span>
+      <span><b class="c-up">●</b> 黃金交叉</span>
+      <span><b class="c-down">●</b> 死亡交叉</span>
+    </div>
+
+    <div class="info-divider"></div>
+    <div class="section-title">KD (9,3,3)</div>
+    <div class="chart-wrap-sm"><canvas id="kdChart"></canvas></div>
+    <div class="legend-row">
+      <span style="color:#1e88e5">— K值</span>
+      <span style="color:#fb8c00">— D值</span>
+      <span>80以上高檔區 / 20以下超賣區</span>
+    </div>
+
+    <!-- 反轉信號自動判斷區塊 -->
+    <div class="signal-box" id="signalBox">
+      <div class="signal-header" id="signalMainHeader">反轉信號：▼ 空頭反轉信號</div>
+      <div class="signal-count" id="signalCountText">多頭條件 0 項 • 空頭條件 3 項 (近5個交易日)</div>
+
+      <div class="signal-group-title c-up">▲ 多頭反轉條件</div>
+      <div id="bullSignalsContainer" style="font-size:13px; color:var(--text-sub);">目前未出現</div>
+
+      <div class="signal-group-title c-down">▼ 空頭反轉條件</div>
+      <div id="bearSignalsContainer"></div>
+
+      <div class="disclaimer">
+        判斷方式：近5個交易日內的 MACD 黃金／死亡交叉、KD 低檔黃金交叉／高檔死亡交叉、站上／跌破 MA20。2 項以上且多於對方才標為反轉信號，1 項標為初步跡象。這只是技術指標狀態的整理，不是買賣建議，反轉信號也可能失敗，不能保證獲利。
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 1. 產生模擬 85 日數據（保留前 25 日計算 MA60 與 MACD 暖機，顯示近 60 日）
+function generateMockSeries(type) {
+  const days = 85;
+  const data = [];
+  let price = type === '2330' ? 2350 : 15.2;
+  const baseDate = new Date('2026-08-15');
+
+  for (let i = 0; i < days; i++) {
+    const d = new Date(baseDate);
+    d.setDate(baseDate.getDate() + Math.floor(i * 1.4));
+    const dateStr = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+    const fullDate = `2026/${dateStr}`;
+
+    let change = 0;
+    if (type === '2330') {
+      // 先漲後跌，近 5 日轉空跌破 MA20
+      if (i < 55) change = (Math.sin(i * 0.25) * 28) + 4.5;
+      else if (i < 79) change = (Math.cos(i * 0.3) * 22) - 3;
+      else change = -32 - (i - 79) * 14;
+    } else {
+      // 2409 友達：先跌後打底，近 5 日站上 MA20 黃金交叉
+      if (i < 60) change = (Math.sin(i * 0.2) * 0.35) - 0.04;
+      else if (i < 80) change = (Math.cos(i * 0.3) * 0.25) + 0.02;
+      else change = 0.28 + (i - 80) * 0.08;
+    }
+
+    const open = +(price + (Math.random() - 0.5) * (price * 0.008)).toFixed(2);
+    const close = +(Math.max(1, price + change)).toFixed(2);
+    const high = +(Math.max(open, close) + Math.abs(change) * 0.35 + price * 0.004).toFixed(2);
+    const low = +(Math.min(open, close) - Math.abs(change) * 0.35 - price * 0.004).toFixed(2);
+    price = close;
+
+    data.push({ date: dateStr, fullDate, open, high, low, close });
+  }
+  return data;
+}
+
+// 2. 技術指標真實運算引擎 (MA, EMA, MACD, KD)
+function calcIndicators(rows) {
+  const closes = rows.map(r => r.close);
+
+  // MA
+  const calcMA = (n, idx) => {
+    if (idx < n - 1) return null;
+    let sum = 0;
+    for (let j = 0; j < n; j++) sum += closes[idx - j];
+    return +(sum / n).toFixed(2);
+  };
+
+  // EMA
+  const calcEMA = (arr, period) => {
+    const k = 2 / (period + 1);
+    const res = [arr[0]];
+    for (let i = 1; i < arr.length; i++) {
+      res.push(arr[i] * k + res[i - 1] * (1 - k));
+    }
+    return res;
+  };
+
+  const ema12 = calcEMA(closes, 12);
+  const ema26 = calcEMA(closes, 26);
+  const dif = ema12.map((v, i) => v - ema26[i]);
+  const dea = calcEMA(dif, 9);
+  const hist = dif.map((v, i) => (v - dea[i]) * 2);
+
+  // KD (9,3,3)
+  let k = 50, d = 50;
+  const kArr = [], dArr = [];
+  for (let i = 0; i < rows.length; i++) {
+    const slice = rows.slice(Math.max(0, i - 8), i + 1);
+    const low9 = Math.min(...slice.map(x => x.low));
+    const high9 = Math.max(...slice.map(x => x.high));
+    const rsv = high9 === low9 ? 50 : ((rows[i].close - low9) / (high9 - low9)) * 100;
+    k = (2 / 3) * k + (1 / 3) * rsv;
+    d = (2 / 3) * d + (1 / 3) * k;
+    kArr.push(+k.toFixed(1));
+    dArr.push(+d.toFixed(1));
+  }
+
+  return rows.map((r, i) => ({
+    ...r,
+    ma5: calcMA(5, i),
+    ma20: calcMA(20, i),
+    ma60: calcMA(60, i),
+    dif: +dif[i].toFixed(2),
+    macd: +dea[i].toFixed(2),
+    hist: +hist[i].toFixed(2),
+    k: kArr[i],
+    d: dArr[i]
+  }));
+}
+
+// 3. 近 5 日反轉信號掃描器
+function scanSignals(data) {
+  const bull = [], bear = [];
+  const start = data.length - 5;
+
+  for (let i = start; i < data.length; i++) {
+    const prev = data[i - 1];
+    const curr = data[i];
+
+    // MACD 交叉
+    if (prev.dif <= prev.macd && curr.dif > curr.macd) {
+      bull.push(`${curr.date} MACD黃金交叉：DIF 上穿訊號線`);
+    }
+    if (prev.dif >= prev.macd && curr.dif < curr.macd) {
+      bear.push(`${curr.date} MACD死亡交叉：DIF 下穿訊號線${curr.dif < 0 ? '（零軸下方）' : ''}`);
+    }
+
+    // KD 交叉
+    if (prev.k <= prev.d && curr.k > curr.d && curr.k < 45) {
+      bull.push(`${curr.date} KD低檔黃金交叉：K 上穿 D (K=${curr.k})`);
+    }
+    if (prev.k >= prev.d && curr.k < curr.d && curr.k > 55) {
+      bear.push(`${curr.date} KD高檔死亡交叉：K 下穿 D (K=${curr.k})`);
+    }
+
+    // MA20 突破/跌破
+    if (prev.close <= prev.ma20 && curr.close > curr.ma20) {
+      bull.push(`${curr.date} 收盤站上 MA20 (收 ${curr.close} > MA20 ${curr.ma20})`);
+    }
+    if (prev.close >= prev.ma20 && curr.close < curr.ma20) {
+      bear.push(`${curr.date} 收盤跌破 MA20 (收 ${curr.close} < MA20 ${curr.ma20})`);
+    }
+  }
+  return { bull, bear };
+}
+
+let klineChartObj = null, macdChartObj = null, kdChartObj = null;
+
+function renderApp(symbol) {
+  const metaMap = {
+    '2330': {
+      name: '2330 台積電', nextDiv: '下次除息 2027/03/11 (還有 90 天)，現金股利 9 元',
+      prevDiv: '前次除息 2026/12/10，現金股利 7 元', news: '台積電盤中跌100元「史上第7大」...'
+    },
+    '2409': {
+      name: '2409 友達', nextDiv: '尚未公告 2027 年度除息日程',
+      prevDiv: '前次除息 2026/07/16，現金股利 0.3 元', news: '面板報價回溫，外資連三日買超友達...'
+    }
+  };
+  const meta = metaMap[symbol] || {
+    name: `${symbol} 自選股`, nextDiv: '除息資料待串接 API 更新',
+    prevDiv: '歷史股利資料', news: `${symbol} 盤後技術面整理...`
+  };
+
+  const raw = generateMockSeries(symbol === '2409' ? '2409' : '2330');
+  const fullData = calcIndicators(raw);
+  const viewData = fullData.slice(-60); // 近60日
+  const last = viewData[viewData.length - 1];
+  const prev = viewData[viewData.length - 2];
+
+  const diff = +(last.close - prev.close).toFixed(2);
+  const pct = +((diff / prev.close) * 100).toFixed(2);
+  const isUp = diff >= 0;
+
+  // 更新報價區
+  document.getElementById('stockTitle').textContent = meta.name;
+  const priceEl = document.getElementById('priceMain');
+  const diffEl = document.getElementById('priceDiff');
+  priceEl.textContent = last.close.toLocaleString();
+  priceEl.className = `price-main ${isUp ? 'c-up' : 'c-down'}`;
+  diffEl.textContent = `${isUp ? '▲ +' : '▼ '}${diff.toFixed(2)} (${isUp ? '+' : ''}${pct.toFixed(2)}%)`;
+  diffEl.className = `price-diff ${isUp ? 'c-up' : 'c-down'}`;
+  document.getElementById('ohlcMini').innerHTML = `開 ${last.open} &nbsp;高 ${last.high}<br>低 ${last.low} &nbsp;收 ${last.close}`;
+
+  // 四宮格數值
+  const histEl = document.getElementById('macdHistVal');
+  histEl.textContent = last.hist;
+  histEl.className = `metric-val ${last.hist >= 0 ? 'c-up' : 'c-down'}`;
+  document.getElementById('macdHistSub').textContent = last.hist >= 0 ? '偏多' : '偏空';
+  document.getElementById('macdHistSub').className = `metric-sub ${last.hist >= 0 ? 'c-up' : 'c-down'}`;
+
+  document.getElementById('difMacdVal').textContent = `${last.dif} / ${last.macd}`;
+  document.getElementById('kdVal').innerHTML = `K ${last.k} &nbsp; D ${last.d}`;
+  const kdSubEl = document.getElementById('kdSub');
+  kdSubEl.textContent = last.k >= last.d ? (last.k > 80 ? '偏多 (高檔)' : '偏多') : (last.k < 20 ? '偏空 (低檔)' : '偏空');
+  kdSubEl.className = `metric-sub ${last.k >= last.d ? 'c-up' : 'c-down'}`;
+
+  document.getElementById('ma20Val').textContent = `MA20 ${last.ma20}`;
+  const bias60 = (((last.close - last.ma60) / last.ma60) * 100).toFixed(1);
+  document.getElementById('ma60Sub').textContent = `MA60 ${last.ma60} • 乖離 ${bias60}%`;
+
+  // 60日高低區間
+  const low60 = Math.min(...viewData.map(d => d.low));
+  const high60 = Math.max(...viewData.map(d => d.high));
+  const posPct = Math.min(100, Math.max(0, ((last.close - low60) / (high60 - low60)) * 100));
+  document.getElementById('low60Label').textContent = `60日最低 ${low60.toFixed(2)}`;
+  document.getElementById('high60Label').textContent = `60日最高 ${high60.toFixed(2)}`;
+  const dot = document.getElementById('rangeDot');
+  dot.style.left = `${posPct}%`;
+  dot.style.background = isUp ? 'var(--up)' : 'var(--down)';
+
+  // 除息與新聞
+  document.getElementById('nextDiv').textContent = `📅 ${meta.nextDiv}`;
+  document.getElementById('prevDiv').textContent = meta.prevDiv;
+  document.getElementById('newsHeadline').textContent = `📰 ${meta.news}`;
+  document.getElementById('klineLatestText').textContent = `${last.fullDate} (最新) 開 ${last.open} 高 ${last.high} 低 ${last.low} 收 ${last.close}`;
+
+  // 掃描反轉信號 & 更新標籤
+  const { bull, bear } = scanSignals(fullData);
+  const badges = [];
+  badges.push(isUp ? `<span class="badge badge-up">綜合偏多</span>` : `<span class="badge badge-down">綜合偏空</span>`);
+
+  if (bear.length >= 2 && bear.length > bull.length) {
+    badges.push(`<span class="badge badge-down-solid">▼ 空頭反轉信號 (多${bull.length} • 空${bear.length})</span>`);
+    document.getElementById('signalMainHeader').innerHTML = `反轉信號：<span class="c-down">▼ 空頭反轉信號</span>`;
+    document.getElementById('signalBox').style.background = '#f1f7f6';
+  } else if (bull.length >= 2 && bull.length > bear.length) {
+    badges.push(`<span class="badge badge-up-solid">▲ 多頭反轉信號 (多${bull.length} • 空${bear.length})</span>`);
+    document.getElementById('signalMainHeader').innerHTML = `反轉信號：<span class="c-up">▲ 多頭反轉信號</span>`;
+    document.getElementById('signalBox').style.background = '#fdf3f3';
+  } else {
+    badges.push(`<span class="badge badge-gray">盤整觀察 (多${bull.length} • 空${bear.length})</span>`);
+    document.getElementById('signalMainHeader').textContent = `反轉信號：暫無明確反轉`;
+  }
+
+  badges.push(`<span class="badge badge-gold">除息 03/11</span>`);
+  badges.push(last.close < last.ma20 && last.ma20 < last.ma60 ? `<span class="badge badge-gray">空頭排列</span>` : `<span class="badge badge-gray">均線糾結/多頭</span>`);
+  if (last.k < 20) badges.push(`<span class="badge badge-down">KD超賣區</span>`);
+  if (last.k > 80) badges.push(`<span class="badge badge-up">KD超買區</span>`);
+  document.getElementById('badgeContainer').innerHTML = badges.join('');
+
+  document.getElementById('signalCountText').textContent = `多頭條件 ${bull.length} 項 • 空頭條件 ${bear.length} 項 (近5個交易日)`;
+  document.getElementById('bullSignalsContainer').innerHTML = bull.length
+    ? `<ul class="signal-list">${bull.map(s => `<li>${s}</li>`).join('')}</ul>`
+    : `<div style="font-size:13px; color:var(--text-sub);">目前未出現</div>`;
+  document.getElementById('bearSignalsContainer').innerHTML = bear.length
+    ? `<ul class="signal-list">${bear.map(s => `<li>${s}</li>`).join('')}</ul>`
+    : `<div style="font-size:13px; color:var(--text-sub);">目前未出現</div>`;
+
+  drawCharts(viewData);
+}
+
+// 4. 繪製三張圖表
+function drawCharts(data) {
+  const labels = data.map(d => d.date);
+  if (klineChartObj) klineChartObj.destroy();
+  if (macdChartObj) macdChartObj.destroy();
+  if (kdChartObj) kdChartObj.destroy();
+
+  const commonOpts = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { display: false }, ticks: { maxTicksLimit: 6, font: { size: 10 } } },
+      y: { position: 'right', grid: { color: '#f0f2f5' }, ticks: { font: { size: 10 } } }
+    }
+  };
+
+  // K線實體柱狀 + 均線圖
+  klineChartObj = new Chart(document.getElementById('klineChart'), {
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'bar', label: 'K線實體',
+          data: data.map(d => [d.open, d.close]),
+          backgroundColor: data.map(d => d.close >= d.open ? '#e53935' : '#00897b'),
+          barPercentage: 0.65
+        },
+        { type: 'line', label: 'MA5', data: data.map(d => d.ma5), borderColor: '#1e88e5', borderWidth: 1.3, pointRadius: 0 },
+        { type: 'line', label: 'MA20', data: data.map(d => d.ma20), borderColor: '#fb8c00', borderWidth: 1.3, pointRadius: 0 },
+        { type: 'line', label: 'MA60', data: data.map(d => d.ma60), borderColor: '#8e24aa', borderWidth: 1.3, pointRadius: 0 }
+      ]
+    },
+    options: commonOpts
+  });
+
+  // MACD 圖
+  macdChartObj = new Chart(document.getElementById('macdChart'), {
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'bar', label: '柱狀圖', data: data.map(d => d.hist),
+          backgroundColor: data.map(d => d.hist >= 0 ? 'rgba(229,57,53,0.75)' : 'rgba(0,137,123,0.75)')
+        },
+        { type: 'line', label: 'DIF', data: data.map(d => d.dif), borderColor: '#1e88e5', borderWidth: 1.3, pointRadius: 0 },
+        { type: 'line', label: 'MACD', data: data.map(d => d.macd), borderColor: '#fb8c00', borderWidth: 1.3, pointRadius: 0 }
+      ]
+    },
+    options: commonOpts
+  });
+
+  // KD 圖
+  kdChartObj = new Chart(document.getElementById('kdChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'K', data: data.map(d => d.k), borderColor: '#1e88e5', borderWidth: 1.4, pointRadius: 0 },
+        { label: 'D', data: data.map(d => d.d), borderColor: '#fb8c00', borderWidth: 1.4, pointRadius: 0 }
+      ]
+    },
+    options: {
+      ...commonOpts,
+      scales: { ...commonOpts.scales, y: { ...commonOpts.scales.y, min: 0, max: 100 } }
+    }
+  });
+}
+
+function selectPreset(code, btn) {
+  document.getElementById('stockInput').value = code;
+  document.querySelectorAll('.quick-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderApp(code);
+}
+
+function loadStock() {
+  const code = document.getElementById('stockInput').value.trim();
+  if (code) renderApp(code);
+}
+
+// 預設載入 2330
+renderApp('2330');
+</script>
+<script src="finmind.js"></script>
+</body>
+</html>
